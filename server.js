@@ -493,8 +493,31 @@ app.get('/api/liturgical/season', (req, res) => {
     res.json({ success: true, ...getLiturgicalInfo(new Date()) });
 });
 
-function injectAppShell(html) {
+function injectAppShell(html, filename) {
+    const publicSiteUrl = (process.env.PUBLIC_SITE_URL || 'https://stmichaelkasainiyouth.online').replace(/\/$/, '');
+    const pagePath = filename === 'index.html' ? '/' : `/${filename.replace(/\.html$/i, '')}`;
+    const canonicalUrl = `${publicSiteUrl}${pagePath}`;
+    const isHome = filename === 'index.html';
+    const seoTitle = isHome
+        ? 'ST. MICHAEL KASAINI YOUTH PORTAL | Kasaini Catholic Church, Mutituni'
+        : 'ST. MICHAEL KASAINI YOUTH PORTAL | Kasaini Catholic Church';
+    const seoDescription = 'Official youth portal for St. Michael Kasaini Catholic Church in Mutituni, Machakos, Kenya. Church youth events, prayer, announcements, Jumuiya community and giving information.';
+    const seoTag = `<meta name="description" content="${seoDescription}">
+    <meta name="keywords" content="Kasaini Catholic, Kasaini Catholic Church, Mutituni Parish, Mutituni Catholic, St Michael Kasaini Youth, Catholic Church Machakos, Catholic youth Kenya">
+    <meta name="theme-color" content="#0d6efd">
+    <link rel="canonical" href="${canonicalUrl}">
+    <link rel="icon" type="image/png" href="/st-michael-crucifix-transparent.png">
+    <link rel="apple-touch-icon" href="/st-michael-crucifix-transparent.png">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="ST. MICHAEL KASAINI YOUTH PORTAL">
+    <meta property="og:title" content="${seoTitle}">
+    <meta property="og:description" content="${seoDescription}">
+    <meta property="og:url" content="${canonicalUrl}">
+    <meta property="og:image" content="${publicSiteUrl}/st-michael-crucifix-transparent.png">
+    <meta name="twitter:card" content="summary">
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"CatholicChurch","name":"St. Michael Kasaini Catholic Church Youth Portal","alternateName":["St. Michael Kasaini Youth","Kasaini Catholic Youth","Kasaini Catholic Church Youth Portal"],"url":"${publicSiteUrl}","description":"${seoDescription}","areaServed":["Kasaini","Mutituni","Machakos, Kenya"],"keywords":"Kasaini Catholic, Kasaini Catholic Church, Mutituni Parish, St Michael Kasaini Youth"}</script>`;
     const linkTag = `<link rel="stylesheet" href="/app-shell.css">
+    ${seoTag}
     <style>
         /* Applied to every HTML route, including index, login and all
            Jumuiya pages: religious cross characters become the same branded
@@ -529,6 +552,13 @@ function injectAppShell(html) {
       })();
     </script>`;
     let out = html;
+    // The public home page carries the exact church name in its document
+    // title, which is the title search engines commonly display.
+    if (isHome) {
+        out = /<title>.*?<\/title>/i.test(out)
+            ? out.replace(/<title>.*?<\/title>/i, `<title>${seoTitle}</title>`)
+            : out;
+    }
     out = /<\/head>/i.test(out)
         ? out.replace(/<\/head>/i, `    ${linkTag}\n    ${instantApprovalScript}\n</head>`)
         : linkTag + instantApprovalScript + out;
@@ -549,7 +579,7 @@ function sendShelledPage(res, filename) {
     fs.readFile(filePath, 'utf8', (err, html) => {
         if (err) return res.status(404).send('Page not found.');
         res.set('Content-Type', 'text/html; charset=utf-8');
-        res.send(injectAppShell(html));
+        res.send(injectAppShell(html, filename));
     });
 }
 
@@ -575,21 +605,20 @@ app.use(express.static(fs.existsSync(path.join(__dirname, 'public')) ? path.join
 // Search-engine sitemap. Private portals such as admin and Jumuiya are not
 // included, while public pages can be discovered using one stable URL.
 app.get('/sitemap.xml', (req, res) => {
-    const host = process.env.PUBLIC_SITE_URL || `${req.protocol}://${req.get('host')}`;
+    const host = process.env.PUBLIC_SITE_URL || 'https://stmichaelkasainiyouth.online';
     const base = host.replace(/\/$/, '');
     const today = new Date().toISOString().slice(0, 10);
     const pages = [
-        { path: '/', priority: '1.0', changefreq: 'weekly' },
-        { path: '/login', priority: '0.7', changefreq: 'monthly' }
+        { path: '/', priority: '1.0', changefreq: 'weekly' }
     ];
     const entries = pages.map(page => `  <url><loc>${base}${page.path}</loc><lastmod>${today}</lastmod><changefreq>${page.changefreq}</changefreq><priority>${page.priority}</priority></url>`).join('\n');
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>`);
 });
 
 app.get('/robots.txt', (req, res) => {
-    const host = process.env.PUBLIC_SITE_URL || `${req.protocol}://${req.get('host')}`;
+    const host = process.env.PUBLIC_SITE_URL || 'https://stmichaelkasainiyouth.online';
     const base = host.replace(/\/$/, '');
-    res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /secret-admin-portal-kasaini-2026\nDisallow: /jumuiya-portal\nSitemap: ${base}/sitemap.xml\n`);
+    res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /login\nDisallow: /dashboard\nDisallow: /secret-admin-portal-kasaini-2026\nDisallow: /jumuiya-portal\nSitemap: ${base}/sitemap.xml\n`);
 });
 
 
