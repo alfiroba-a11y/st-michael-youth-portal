@@ -572,6 +572,26 @@ app.use((req, res, next) => {
 // requests are always intercepted for shell injection first.)
 app.use(express.static(fs.existsSync(path.join(__dirname, 'public')) ? path.join(__dirname, 'public') : __dirname));
 
+// Search-engine sitemap. Private portals such as admin and Jumuiya are not
+// included, while public pages can be discovered using one stable URL.
+app.get('/sitemap.xml', (req, res) => {
+    const host = process.env.PUBLIC_SITE_URL || `${req.protocol}://${req.get('host')}`;
+    const base = host.replace(/\/$/, '');
+    const today = new Date().toISOString().slice(0, 10);
+    const pages = [
+        { path: '/', priority: '1.0', changefreq: 'weekly' },
+        { path: '/login', priority: '0.7', changefreq: 'monthly' }
+    ];
+    const entries = pages.map(page => `  <url><loc>${base}${page.path}</loc><lastmod>${today}</lastmod><changefreq>${page.changefreq}</changefreq><priority>${page.priority}</priority></url>`).join('\n');
+    res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>`);
+});
+
+app.get('/robots.txt', (req, res) => {
+    const host = process.env.PUBLIC_SITE_URL || `${req.protocol}://${req.get('host')}`;
+    const base = host.replace(/\/$/, '');
+    res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /secret-admin-portal-kasaini-2026\nDisallow: /jumuiya-portal\nSitemap: ${base}/sitemap.xml\n`);
+});
+
 
 // Spiritual & Content API Endpoints
 app.get('/api/spiritual/content', async (req, res) => {
