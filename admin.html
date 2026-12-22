@@ -434,6 +434,7 @@
                     <div class="col-md-4"><label class="form-label small">Contributions page title</label><input id="publicTitleContributions" class="form-control form-control-sm" required></div>
                     <div class="col-md-4"><label class="form-label small">Youth members page title</label><input id="publicTitleMembers" class="form-control form-control-sm" required></div>
                     <div class="col-md-4"><label class="form-label small">Pledges page / PDF title</label><input id="publicTitlePledges" class="form-control form-control-sm" required></div>
+                    <div class="col-md-4"><label class="form-label small">Pledge date <span class="text-muted">(optional)</span></label><input id="publicPledgeDate" class="form-control form-control-sm" placeholder="e.g. 15 November 2026 — leave blank to hide"></div>
                     <div class="col-12"><button type="submit" class="btn btn-primary btn-sm">Save public titles</button></div>
                 </form>
             </div>
@@ -1352,6 +1353,7 @@
             document.getElementById('publicTitleContributions').value = publicTitles.contributions || 'Approved Contributions';
             document.getElementById('publicTitleMembers').value = publicTitles.members || 'Youth Members Directory';
             document.getElementById('publicTitlePledges').value = campaign.title || 'Youth Projects Harambee';
+            document.getElementById('publicPledgeDate').value = campaign.date || '';
             document.getElementById('pledgeCampaignHeading').textContent = `${campaign.title || 'Youth Projects Harambee'}${campaign.date ? ' — ' + campaign.date : ''}`;
             document.getElementById('pledgeCampaignSummary').textContent = `Project total: KES ${Number(campaign.projectTotal || 0).toLocaleString()} · Paid: KES ${Number(campaign.paidTotal || 0).toLocaleString()} · Outstanding pledges: KES ${Number(campaign.outstandingPledges || 0).toLocaleString()}.`;
             const pledgeClosed = data.pledgeStatus === 'closed';
@@ -1377,7 +1379,8 @@
                 await apiCall('/api/admin/save-public-titles', { method: 'POST', body: JSON.stringify({
                     contributions: document.getElementById('publicTitleContributions').value,
                     members: document.getElementById('publicTitleMembers').value,
-                    pledges: document.getElementById('publicTitlePledges').value
+                    pledges: document.getElementById('publicTitlePledges').value,
+                    pledgeDate: document.getElementById('publicPledgeDate').value
                 }) });
                 await loadMasterData();
                 showGlobalStatus('Public page titles updated.', 'success');
