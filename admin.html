@@ -452,6 +452,17 @@
                 </div>
                 <p class="text-muted small mb-3" id="pledgeCampaignSummary">Manage pledged, paid, and balance amounts. This register is separate from portal accounts.</p>
 
+                <div class="border rounded p-3 mb-4 bg-light" id="bulkPledgePublisher">
+                    <h6 class="mb-1">Paste &amp; Publish Pledge List</h6>
+                    <p class="text-muted small mb-3">Paste numbered names with amounts. Use 🅿️/P for pledged and ✅ for paid. A ticked amount counts as both pledged and paid. Only an exact full-name match is skipped—matching first names alone are kept as separate people.</p>
+                    <div class="row g-2">
+                        <div class="col-md-4"><label for="bulkPledgeTitle" class="form-label small">List title shown to members</label><input id="bulkPledgeTitle" class="form-control form-control-sm" placeholder="e.g. Youth Projects Harambee"></div>
+                        <div class="col-md-8"><label for="bulkPledgeList" class="form-label small">Paste the list</label><textarea id="bulkPledgeList" class="form-control form-control-sm" rows="6" placeholder="1. Jane Doe 500🅿️&#10;2. John Mutinda 1k✅&#10;3. John Wambua 200🅿️"></textarea></div>
+                        <div class="col-12 d-flex flex-wrap gap-2 align-items-center"><button type="button" class="btn btn-outline-primary btn-sm" id="previewBulkPledgesBtn">Preview detection</button><button type="button" class="btn btn-primary btn-sm" id="publishBulkPledgesBtn" disabled>Publish new names</button><span id="bulkPledgeResult" class="small text-muted"></span></div>
+                        <div class="col-12" id="bulkPledgePreview"></div>
+                    </div>
+                </div>
+
                 <form id="pledgeForm" class="row g-2 align-items-end mb-3">
                     <input type="hidden" id="pledgeId">
                     <div class="col-md-4">
@@ -1396,6 +1407,47 @@
             } catch (err) { document.getElementById('pledgeFormErrorAlert').textContent = err.message; document.getElementById('pledgeFormErrorAlert').classList.remove('d-none'); }
         });
         document.getElementById('pledgeFormResetBtn').addEventListener('click', clearPledgeForm);
+
+        let bulkPledgePreviewReady = false;
+        function renderBulkPledgePreview(data) {
+            const additions = data.additions || [];
+            const pledged = additions.reduce((sum, item) => sum + Number(item.pledgedAmount || 0), 0);
+            const paid = additions.reduce((sum, item) => sum + Number(item.redeemedAmount || 0), 0);
+            document.getElementById('bulkPledgeResult').textContent = `${additions.length} new full-name record(s) · Pledged KES ${pledged.toLocaleString()} · Paid KES ${paid.toLocaleString()} · ${(data.skipped || []).length} skipped`;
+            const addRows = additions.slice(0, 30).map((item, index) => `<tr><td>${index + 1}</td><td>${esc(item.name)}</td><td>KES ${Number(item.pledgedAmount || 0).toLocaleString()}</td><td>KES ${Number(item.redeemedAmount || 0).toLocaleString()}</td></tr>`).join('');
+            const skipped = (data.skipped || []).map(item => `<li>${esc(item.name)} — ${esc(item.reason)}</li>`).join('');
+            const ignored = (data.ignoredLines || []).length ? `<div class="small text-warning mt-2">Ignored ${(data.ignoredLines || []).length} line(s) with no readable name and amount.</div>` : '';
+            document.getElementById('bulkPledgePreview').innerHTML = `<div class="mt-2"><div class="small fw-bold mb-1">Preview${additions.length > 30 ? ' (first 30 shown)' : ''}</div><div class="table-responsive"><table class="table table-sm table-bordered mb-1"><thead><tr><th>#</th><th>Detected full name</th><th>Pledged</th><th>Paid</th></tr></thead><tbody>${addRows || '<tr><td colspan="4" class="text-muted">No new names to publish.</td></tr>'}</tbody></table></div>${skipped ? `<details class="small mt-2"><summary>${(data.skipped || []).length} skipped name(s)</summary><ul class="mb-0 mt-1">${skipped}</ul></details>` : ''}${ignored}</div>`;
+        }
+        async function previewBulkPledges() {
+            const list = document.getElementById('bulkPledgeList').value;
+            const title = document.getElementById('bulkPledgeTitle').value.trim();
+            if (!list.trim()) { showGlobalStatus('Paste a pledge list first.', 'warning'); return; }
+            if (!title) { showGlobalStatus('Enter the title that members should see.', 'warning'); return; }
+            const data = await apiCall('/api/admin/preview-pasted-pledges', { method: 'POST', body: JSON.stringify({ list }) });
+            renderBulkPledgePreview(data);
+            bulkPledgePreviewReady = (data.additions || []).length > 0;
+            document.getElementById('publishBulkPledgesBtn').disabled = !bulkPledgePreviewReady;
+        }
+        document.getElementById('previewBulkPledgesBtn').addEventListener('click', async () => {
+            try { await previewBulkPledges(); } catch (error) { showGlobalStatus(error.message, 'danger'); }
+        });
+        document.getElementById('bulkPledgeList').addEventListener('input', () => { bulkPledgePreviewReady = false; document.getElementById('publishBulkPledgesBtn').disabled = true; });
+        document.getElementById('bulkPledgeTitle').addEventListener('input', () => { bulkPledgePreviewReady = false; document.getElementById('publishBulkPledgesBtn').disabled = true; });
+        document.getElementById('publishBulkPledgesBtn').addEventListener('click', async () => {
+            if (!bulkPledgePreviewReady) return;
+            if (!confirm('Publish the previewed new names to the member portal? Existing exact full-name matches will be skipped.')) return;
+            try {
+                const data = await apiCall('/api/admin/publish-pasted-pledges', { method: 'POST', body: JSON.stringify({ title: document.getElementById('bulkPledgeTitle').value, list: document.getElementById('bulkPledgeList').value }) });
+                showGlobalStatus(data.message || 'Pledge list published.', 'success');
+                document.getElementById('bulkPledgeList').value = '';
+                document.getElementById('bulkPledgePreview').innerHTML = '';
+                document.getElementById('bulkPledgeResult').textContent = '';
+                bulkPledgePreviewReady = false;
+                document.getElementById('publishBulkPledgesBtn').disabled = true;
+                await loadMasterData();
+            } catch (error) { showGlobalStatus(error.message, 'danger'); }
+        });
         document.getElementById('pledgesTableAdmin').addEventListener('click', async (e) => {
             const button = e.target.closest('[data-pledge-action]'); if (!button) return;
             const pledge = (cachedMasterData.pledges || []).find(p => String(p.id) === button.dataset.id); if (!pledge) return;
