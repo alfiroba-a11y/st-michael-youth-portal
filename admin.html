@@ -464,10 +464,10 @@
 
                 <div class="border rounded p-3 mb-4 bg-light" id="bulkPledgePublisher">
                     <h6 class="mb-1">Paste &amp; Publish Pledge List</h6>
-                    <p class="text-muted small mb-3">Paste numbered names with amounts. Use 🅿️/P for pledged and ✅ for paid. A ticked amount counts as both pledged and paid. Only an exact full-name match is skipped—matching first names alone are kept as separate people.</p>
+                    <p class="text-muted small mb-3">Paste numbered names with amounts. Use PLEDGED (or P) for pledges and PAID for payments. A payment is counted as both pledged and paid. This publisher stays ready for the next batch after each publish. Only an exact full-name match is skipped—matching first names alone are kept as separate people.</p>
                     <div class="row g-2">
                         <div class="col-md-4"><label for="bulkPledgeTitle" class="form-label small">List title shown to members</label><input id="bulkPledgeTitle" class="form-control form-control-sm" placeholder="e.g. Youth Projects Harambee"></div>
-                        <div class="col-md-8"><label for="bulkPledgeList" class="form-label small">Paste the list</label><textarea id="bulkPledgeList" class="form-control form-control-sm" rows="6" placeholder="1. Jane Doe 500🅿️&#10;2. John Mutinda 1k✅&#10;3. John Wambua 200🅿️"></textarea></div>
+                        <div class="col-md-8"><label for="bulkPledgeList" class="form-label small">Paste the next names to add</label><textarea id="bulkPledgeList" class="form-control form-control-sm" rows="6" placeholder="1. Jane Doe 500 PLEDGED&#10;2. John Mutinda 1k PAID&#10;3. John Wambua 200 PLEDGED"></textarea></div>
                         <div class="col-12 d-flex flex-wrap gap-2 align-items-center"><button type="button" class="btn btn-outline-primary btn-sm" id="previewBulkPledgesBtn">Preview detection</button><button type="button" class="btn btn-primary btn-sm" id="publishBulkPledgesBtn" disabled>Publish new names</button><span id="bulkPledgeResult" class="small text-muted"></span></div>
                         <div class="col-12" id="bulkPledgePreview"></div>
                     </div>
@@ -1467,12 +1467,18 @@
             try {
                 const data = await apiCall('/api/admin/publish-pasted-pledges', { method: 'POST', body: JSON.stringify({ title: document.getElementById('bulkPledgeTitle').value, list: document.getElementById('bulkPledgeList').value }) });
                 showGlobalStatus(data.message || 'Pledge list published.', 'success');
+                const addedCount = (data.additions || []).length;
+                const skippedCount = (data.skipped || []).length;
                 document.getElementById('bulkPledgeList').value = '';
                 document.getElementById('bulkPledgePreview').innerHTML = '';
-                document.getElementById('bulkPledgeResult').textContent = '';
+                // Keep this publisher open, retain the title, and prepare the
+                // text area for another paste. Existing active full names are
+                // checked server-side on every later preview/publish.
+                document.getElementById('bulkPledgeResult').textContent = `${addedCount} name(s) added. ${skippedCount} existing exact full-name match(es) skipped. Paste the next batch below.`;
                 bulkPledgePreviewReady = false;
                 document.getElementById('publishBulkPledgesBtn').disabled = true;
                 await loadMasterData();
+                document.getElementById('bulkPledgeList').focus();
             } catch (error) { showGlobalStatus(error.message, 'danger'); }
         });
         document.getElementById('pledgesTableAdmin').addEventListener('click', async (e) => {
