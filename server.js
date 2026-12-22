@@ -169,6 +169,10 @@ let fallbackData = {
     readings: [{ id: '1', title: "Sunday Holy Mass Readings", firstReading: "1 Kings 3:5...", psalm: "Psalm 119...", secondReading: "Romans 8...", gospel: "Matthew 13..." }],
     passwordRequests: [],
     accountDeletionRequests: [],
+    portalTitles: {
+        contributions: 'Approved Contributions',
+        members: 'Youth Members Directory'
+    },
     hymns: [],
     candles: [
         { id: 'family',    label: 'For my family',     lit: true },
@@ -294,6 +298,7 @@ async function readData() {
             readings: doc.readings || fallbackData.readings,
             passwordRequests: doc.passwordRequests || fallbackData.passwordRequests,
             accountDeletionRequests: doc.accountDeletionRequests || fallbackData.accountDeletionRequests,
+            portalTitles: { ...fallbackData.portalTitles, ...(doc.portalTitles || {}) },
             hymns: doc.hymns || fallbackData.hymns,
             candles: doc.candles || fallbackData.candles,
             memorialNames: doc.memorialNames || fallbackData.memorialNames,
@@ -1277,7 +1282,7 @@ app.get('/api/youth/pledges', async (req, res) => {
             ? { id: p.id, name: p.name }
             : { id: p.id, name: p.name, pledgedAmount: Number(p.pledgedAmount || 0), redeemedAmount: Number(p.redeemedAmount || 0) }),
         campaign: { ...(data.pledgeCampaign || HARAMBEE_CAMPAIGN), paidTotal: summary.paid, outstandingPledges: summary.balance, projectTotal: summary.pledged },
-        history: (data.pledgeHistory || []).map(h => ({ id: h.id, closedAtDisplay: h.closedAtDisplay, count: (h.pledges || []).length }))
+        history: (data.pledgeHistory || []).map(h => ({ id: h.id, closedAtDisplay: h.closedAtDisplay, count: (h.pledges || []).length, title: (h.campaign || {}).title || 'Past pledge round' }))
     });
 });
 
@@ -1290,7 +1295,7 @@ app.get('/api/youth/pledges/history/:id', async (req, res) => {
     const data = await readData();
     const record = (data.pledgeHistory || []).find(h => h.id === req.params.id);
     if (!record) return res.status(404).json({ success: false, message: 'Pledge history was not found.' });
-    res.json({ success: true, record: { id: record.id, closedAtDisplay: record.closedAtDisplay, pledges: record.pledges || [] } });
+    res.json({ success: true, record: { id: record.id, closedAtDisplay: record.closedAtDisplay, campaign: record.campaign || {}, pledges: record.pledges || [] } });
 });
 
 app.get('/api/youth/directory', async (req, res) => {
@@ -1317,6 +1322,7 @@ app.get('/api/youth/directory', async (req, res) => {
         memorialNames: data.memorialNames || [],
         mentors: data.mentors || [],
         contributionStatus: data.contributionStatus || 'open',
+        portalTitles: data.portalTitles || fallbackData.portalTitles,
         reflection,
         patronSaint,
         validPurposes: VALID_PURPOSES
@@ -1652,6 +1658,7 @@ app.get('/api/admin/data', async (req, res) => {
         privateMessages: data.privateMessages || [],
         passwordRequests: data.passwordRequests || [],
         accountDeletionRequests: data.accountDeletionRequests || [],
+        portalTitles: data.portalTitles || fallbackData.portalTitles,
         reflection,
         patronSaint,
         validPurposes: VALID_PURPOSES
@@ -2181,6 +2188,19 @@ app.post('/api/admin/save-pledge', async (req, res) => {
     } catch (e) {
         res.status(500).json({ success: false, message: 'Could not save the pledge.' });
     }
+});
+
+app.post('/api/admin/save-public-titles', async (req, res) => {
+    const clean = value => String(value || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+    const contributions = clean(req.body.contributions);
+    const members = clean(req.body.members);
+    const pledgeTitle = clean(req.body.pledges);
+    if (!contributions || !members || !pledgeTitle) return res.status(400).json({ success: false, message: 'Each public page title is required.' });
+    const data = await readData();
+    const portalTitles = { contributions, members };
+    const pledgeCampaign = { ...(data.pledgeCampaign || HARAMBEE_CAMPAIGN), title: pledgeTitle };
+    await writeData({ portalTitles, pledgeCampaign });
+    res.json({ success: true, portalTitles, pledgeCampaign });
 });
 
 app.post('/api/admin/preview-pasted-pledges', async (req, res) => {
