@@ -121,7 +121,9 @@ const HARAMBEE_PLEDGES = [
     ['Matilda ann',500,500],['Robert Wambua',1000,0],['Dennis kaseke',1000,0],['Brian musau',500,0],['Alice mutave',200,0],['Sammy Kaloki',200,200],['Faith munyiva',200,0],['Diana nwende',200,0],['Caro mutio',200,0],['Judith ndila',200,0],['marceline ndinda',1000,0],['Mercy muthoki',200,0],['Maureen Muema',500,0],['Kennedy kioko',1000,0],['Agnes ngina',300,0],['Alphonse muteti',1000,0],['Jacintah muema',100,0],['Gloria kim',500,500],['Steven muutu',200,100],['Erick peter',1000,0],['Victor Mulwa',1000,0],['Joseph David',300,0],['Brian Mwendwa',200,0],['Victor Mutinda',100,0],['Benard Mwongela',500,0],['Mercy Mutie',300,0],['Rose Kiilu',300,0],['Phyllis',500,0],['Eunice Nthambi',300,0],['Benjamin Muthiani',200,0],['Moses Kenyatta',1000,0],['Albanus Muinde',200,0],['Esther Nzilani',100,0],['Edna Katunge',100,0],['Mary Kavesu',200,0],['Faith Nzula',100,0],['Fidelis Nzau',200,200],['Angela Mueni',200,0],['Dancun Muthiani',300,0],['Boniface Kyalo',100,100],['Ian Muinde',50,0],['Caleb Mutie',100,0],['Catherine Kamene',150,0],['Felix Makau',100,0],['Maxwell Mwendwa',100,0],['Samuel Ndola',300,0],['Wambua Mutosya',200,0],['Agnes Mbinya',200,200]
 ].map((row, index) => ({ id: `harambee_${index + 1}`, name: row[0], pledgedAmount: row[1], redeemedAmount: row[2] }));
 
-const HARAMBEE_CAMPAIGN = { id: 'youth-projects-harambee-2026-11-15', title: 'YOUTH PROJECTS HARAMBEE', date: '15th NOV 2026', paidTotal: 1800, outstandingPledges: 15600, projectTotal: 17400 };
+// A pledge date is optional. It is controlled by Portal Admin rather than
+// being silently forced into every newly created campaign.
+const HARAMBEE_CAMPAIGN = { id: 'youth-projects-harambee-2026-11-15', title: 'YOUTH PROJECTS HARAMBEE', date: '', paidTotal: 1800, outstandingPledges: 15600, projectTotal: 17400 };
 // Kept separate from the pledge campaign version.  This marks the one-time
 // move of the previous (107-name) pledge register into the names-only church
 // directory, without ever mixing it back into the 48-person Harambee round.
@@ -130,6 +132,7 @@ const PLEDGE_CLOSE_MIGRATION_VERSION = 'pledge-close-archive-v2';
 // Earlier builds could reopen a round while retaining zero-value rows. Those
 // are neither a pledge nor a payment and must never block a newly pasted list.
 const PLEDGE_ZERO_ROW_CLEANUP_VERSION = 'pledge-zero-row-cleanup-v1';
+const PLEDGE_DATE_CLEANUP_VERSION = 'pledge-date-cleanup-v1';
 
 let fallbackData = {
     members: [],
@@ -145,6 +148,7 @@ let fallbackData = {
     pledgeHistory: [],
     pledgeCloseMigrationVersion: PLEDGE_CLOSE_MIGRATION_VERSION,
     pledgeZeroRowCleanupVersion: PLEDGE_ZERO_ROW_CLEANUP_VERSION,
+    pledgeDateCleanupVersion: PLEDGE_DATE_CLEANUP_VERSION,
     youthMembers: YOUTH_MEMBER_NAMES.map((name, i) => ({ id: 'youth_member_' + (i + 1), name })),
     jumuiyaPledgeLinks: [],
     pledgeCampaign: HARAMBEE_CAMPAIGN,
@@ -294,6 +298,7 @@ async function readData() {
             pledgeHistory: doc.pledgeHistory || fallbackData.pledgeHistory,
             pledgeCloseMigrationVersion: PLEDGE_CLOSE_MIGRATION_VERSION,
             pledgeZeroRowCleanupVersion: PLEDGE_ZERO_ROW_CLEANUP_VERSION,
+            pledgeDateCleanupVersion: PLEDGE_DATE_CLEANUP_VERSION,
             youthMembers: migratedYouthMembers.length ? migratedYouthMembers : fallbackData.youthMembers,
             jumuiyaPledgeLinks: doc.jumuiyaPledgeLinks || fallbackData.jumuiyaPledgeLinks,
             pledgeCampaign: needsListSeparation ? HARAMBEE_CAMPAIGN : (doc.pledgeCampaign || HARAMBEE_CAMPAIGN),
@@ -314,6 +319,11 @@ async function readData() {
             privateMessages: doc.privateMessages || fallbackData.privateMessages,
             loginLogs: doc.loginLogs || fallbackData.loginLogs
         };
+        // Remove only the date that was hard-coded by an earlier build. Any
+        // date saved later through the admin field is kept unchanged.
+        const legacyForcedPledgeDate = doc.pledgeDateCleanupVersion !== PLEDGE_DATE_CLEANUP_VERSION
+            && normalizedName(result.pledgeCampaign && result.pledgeCampaign.date) === '15th nov 2026';
+        if (legacyForcedPledgeDate) result.pledgeCampaign = { ...result.pledgeCampaign, date: '' };
         // Older versions left a closed round inside `pledges`, which caused
         // its names to remain visible and block a new pasted list. Archive it
         // once, then leave the active register empty. If it was already
@@ -344,7 +354,7 @@ async function readData() {
         // Persist the separation the first time the upgraded server reads the
         // old database. This prevents a later edit from reusing old pledge
         // rows as the active campaign.
-        if (needsListSeparation || !isNewHarambeeRegister || closedRoundStillActive || retainedZeroValueRows || doc.pledgeCloseMigrationVersion !== PLEDGE_CLOSE_MIGRATION_VERSION || doc.pledgeZeroRowCleanupVersion !== PLEDGE_ZERO_ROW_CLEANUP_VERSION) {
+        if (needsListSeparation || !isNewHarambeeRegister || closedRoundStillActive || retainedZeroValueRows || legacyForcedPledgeDate || doc.pledgeCloseMigrationVersion !== PLEDGE_CLOSE_MIGRATION_VERSION || doc.pledgeZeroRowCleanupVersion !== PLEDGE_ZERO_ROW_CLEANUP_VERSION || doc.pledgeDateCleanupVersion !== PLEDGE_DATE_CLEANUP_VERSION) {
             await db.collection('portal_data').updateOne(
                 { _id: 'main_store' },
                 { $set: {
@@ -355,7 +365,8 @@ async function readData() {
                     pledges: result.pledges,
                     pledgeHistory: result.pledgeHistory,
                     pledgeCloseMigrationVersion: PLEDGE_CLOSE_MIGRATION_VERSION,
-                    pledgeZeroRowCleanupVersion: PLEDGE_ZERO_ROW_CLEANUP_VERSION
+                    pledgeZeroRowCleanupVersion: PLEDGE_ZERO_ROW_CLEANUP_VERSION,
+                    pledgeDateCleanupVersion: PLEDGE_DATE_CLEANUP_VERSION
                 } }
             );
         }
@@ -2230,10 +2241,11 @@ app.post('/api/admin/save-public-titles', async (req, res) => {
     const contributions = clean(req.body.contributions);
     const members = clean(req.body.members);
     const pledgeTitle = clean(req.body.pledges);
+    const pledgeDate = clean(req.body.pledgeDate);
     if (!contributions || !members || !pledgeTitle) return res.status(400).json({ success: false, message: 'Each public page title is required.' });
     const data = await readData();
     const portalTitles = { contributions, members };
-    const pledgeCampaign = { ...(data.pledgeCampaign || HARAMBEE_CAMPAIGN), title: pledgeTitle };
+    const pledgeCampaign = { ...(data.pledgeCampaign || HARAMBEE_CAMPAIGN), title: pledgeTitle, date: pledgeDate };
     await writeData({ portalTitles, pledgeCampaign });
     res.json({ success: true, portalTitles, pledgeCampaign });
 });
