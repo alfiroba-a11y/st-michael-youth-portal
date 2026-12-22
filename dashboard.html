@@ -123,24 +123,24 @@
         .message-author { font-size:.72rem; font-weight:700; margin-bottom:3px; opacity:.86; }
         .message-time { font-size:.68rem; margin-top:4px; opacity:.66; }
         .message-empty { height:100%; display:flex; align-items:center; justify-content:center; text-align:center; color:#64748b; font-size:.88rem; }
-        /* Professional public directories: names become readable roster cards
-           while financial data stays in compact, mobile-safe tables. */
-        .directory-section { border:1px solid #e2eaf5; border-radius:20px; overflow:hidden; box-shadow:0 12px 30px rgba(30,64,120,.08); }
-        .directory-section .directory-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:18px 20px; background:linear-gradient(135deg,#f7faff,#edf4ff); border-bottom:1px solid #e2eaf5; }
-        .directory-title { display:flex; align-items:center; gap:10px; margin:0; color:#123b77; font-size:1.1rem; font-weight:800; }
-        .directory-icon { display:grid; place-items:center; width:34px; height:34px; border-radius:11px; background:#dceaff; color:#0d6efd; font-size:1rem; }
-        .directory-subtitle { margin:3px 0 0; color:#6b7c96; font-size:.8rem; }
-        .directory-body { padding:18px 20px; background:#fff; }
-        .member-roster { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:10px; }
-        .member-roster-item { display:flex; gap:10px; align-items:center; min-width:0; padding:11px 12px; border:1px solid #e4ebf4; border-radius:13px; background:#fbfdff; }
-        .member-roster-number { display:grid; place-items:center; width:27px; height:27px; flex:0 0 27px; border-radius:9px; background:#e8f1ff; color:#1763bd; font-size:.72rem; font-weight:800; }
-        .member-roster-name { overflow:hidden; color:#213b5d; font-size:.88rem; font-weight:700; text-overflow:ellipsis; white-space:nowrap; }
+        /* Modern expandable record cards. Each full Excel-style list lives
+           inside a clean card and opens only when the member chooses it. */
+        .record-card { border:1px solid #e2eaf5; border-radius:20px; overflow:hidden; box-shadow:0 12px 30px rgba(30,64,120,.08); background:#fff; }
+        .record-card-trigger { width:100%; display:flex; justify-content:space-between; align-items:center; gap:12px; padding:18px 20px; border:0; text-align:left; background:linear-gradient(135deg,#f7faff,#edf4ff); }
+        .record-card-trigger:hover { background:linear-gradient(135deg,#f0f6ff,#e6f0ff); }
+        .record-card-title { display:flex; align-items:center; gap:11px; margin:0; color:#123b77; font-size:1.1rem; font-weight:800; }
+        .record-card-icon { display:grid; place-items:center; width:37px; height:37px; border-radius:12px; background:linear-gradient(135deg,#dbeaff,#edf5ff); color:#0d6efd; font-size:1.12rem; box-shadow:inset 0 0 0 1px rgba(13,110,253,.08); }
+        .record-card-subtitle { margin:3px 0 0; color:#6b7c96; font-size:.8rem; }
+        .record-card-meta { display:flex; align-items:center; gap:8px; color:#155cb6; font-size:.75rem; font-weight:800; white-space:nowrap; }
+        .record-card-chevron { font-size:1rem; transition:transform .2s ease; }
+        .record-card-trigger[aria-expanded="true"] .record-card-chevron { transform:rotate(180deg); }
+        .record-card-body { padding:18px 20px; border-top:1px solid #e2eaf5; background:#fff; }
         .financial-table { margin:0; border-color:#e8eef7; font-size:.9rem; }
         .financial-table thead th { border:0; background:#f4f8fe; color:#49627f; font-size:.73rem; letter-spacing:.05em; text-transform:uppercase; }
         .financial-table td { vertical-align:middle; }
         .financial-table tbody tr:hover { background:#f8fbff; }
-        .directory-stat { padding:7px 10px; border-radius:999px; background:#e7f0ff; color:#155cb6; font-size:.75rem; font-weight:800; white-space:nowrap; }
-        @media(max-width:575.98px){ .directory-heading,.directory-body { padding-left:14px !important; padding-right:14px !important; } .member-roster { grid-template-columns:1fr; } .financial-table { font-size:.78rem; } }
+        .record-action { border-radius:10px; font-size:.78rem; font-weight:700; }
+        @media(max-width:575.98px){ .record-card-trigger,.record-card-body { padding-left:14px !important; padding-right:14px !important; } .financial-table { font-size:.78rem; } .record-card-title { font-size:.98rem; } }
 
         /* Overview stat cards */
         .stat-card {
@@ -281,8 +281,8 @@
             </div>
             <div class="col-6 col-lg-3">
                 <div class="stat-card">
-                    <div class="stat-card-icon">👥</div>
-                    <div class="stat-card-label">Harambee Pledge Participants</div>
+                    <div class="stat-card-icon">✦</div>
+                    <div class="stat-card-label" id="statPledgeLabel">Pledge Participants</div>
                     <div class="stat-card-value" id="statMembers" data-count-to="0">0</div>
                 </div>
             </div>
@@ -477,23 +477,23 @@
         </div>
 
         <!-- Master Approved Contributions List -->
-        <section class="directory-section mb-4">
-            <div class="directory-heading"><div><h4 class="directory-title"><span class="directory-icon">✦</span><span id="contributionsPageTitle">Approved Contributions</span></h4><p class="directory-subtitle">Verified giving from every Jumuiya.</p></div><span class="directory-stat" id="contributionsRecordCount">Loading</span></div>
-            <div class="directory-body"><div id="masterContributionsList" class="table-responsive">Loading contributions...</div></div>
+        <section class="record-card mb-4">
+            <button class="record-card-trigger" type="button" data-bs-toggle="collapse" data-bs-target="#contributionsRecordPanel" aria-expanded="false" aria-controls="contributionsRecordPanel"><div><h4 class="record-card-title"><span class="record-card-icon">✦</span><span id="contributionsPageTitle">Approved Contributions</span></h4><p class="record-card-subtitle">Verified giving from every Jumuiya.</p></div><div class="record-card-meta"><span id="contributionsRecordCount">Loading</span><span class="record-card-chevron">⌄</span></div></button>
+            <div class="collapse" id="contributionsRecordPanel"><div class="record-card-body"><div id="masterContributionsList" class="table-responsive">Loading contributions...</div></div></div>
         </section>
         </div>
 
         <!-- Church-wide names list: not a login directory, so it is safe to
              show without phone numbers or account details. -->
-        <section class="directory-section mb-4">
-            <div class="directory-heading"><div><h4 class="directory-title"><span class="directory-icon">✦</span><span id="youthMembersPageTitle">Youth Members Directory</span></h4><p class="directory-subtitle">Our church youth community.</p></div><span class="directory-stat" id="youthMembersCount">Loading</span></div>
-            <div class="directory-body"><div id="youthMembersPublicList">Loading youth members...</div></div>
+        <section class="record-card mb-4">
+            <button class="record-card-trigger" type="button" data-bs-toggle="collapse" data-bs-target="#youthMembersRecordPanel" aria-expanded="false" aria-controls="youthMembersRecordPanel"><div><h4 class="record-card-title"><span class="record-card-icon">✦</span><span id="youthMembersPageTitle">Youth Members Directory</span></h4><p class="record-card-subtitle">Open to view the complete numbered members list.</p></div><div class="record-card-meta"><span id="youthMembersCount">Loading</span><span class="record-card-chevron">⌄</span></div></button>
+            <div class="collapse" id="youthMembersRecordPanel"><div class="record-card-body"><div id="youthMembersPublicList" class="table-responsive">Loading youth members...</div></div></div>
         </section>
 
         <!-- Project pledge register -->
-        <section class="directory-section mb-4">
-            <div class="directory-heading"><div><h4 class="directory-title"><span class="directory-icon">✦</span><span id="pledgeCampaignTitle">Youth Projects Harambee</span></h4><p id="pledgeMemberNotice" class="directory-subtitle">Loading current pledge round...</p></div><span class="directory-stat" id="pledgeStatusSummary">Live</span></div>
-            <div class="directory-body"><div id="pledgeMemberList" class="table-responsive"></div><div id="pledgeMemberHistory" class="mt-4"></div></div>
+        <section class="record-card mb-4">
+            <button class="record-card-trigger" type="button" data-bs-toggle="collapse" data-bs-target="#pledgesRecordPanel" aria-expanded="false" aria-controls="pledgesRecordPanel"><div><h4 class="record-card-title"><span class="record-card-icon">✦</span><span id="pledgeCampaignTitle">Youth Projects Harambee</span></h4><p id="pledgeMemberNotice" class="record-card-subtitle">Loading current pledge round...</p></div><div class="record-card-meta"><span id="pledgeStatusSummary">Live</span><span class="record-card-chevron">⌄</span></div></button>
+            <div class="collapse" id="pledgesRecordPanel"><div class="record-card-body"><div id="pledgeMemberList" class="table-responsive"></div><div id="pledgeMemberHistory" class="mt-4"></div></div></div>
         </section>
 
         <!-- The Holy Rosary: Complete Mysteries -->
@@ -931,6 +931,7 @@
                 animateCounter('statMembers', (data.pledges || []).length);
                 const campaign = data.campaign || {};
                 document.getElementById('pledgeCampaignTitle').textContent = `${campaign.title || 'Youth Projects Harambee'}${campaign.date ? ' — ' + campaign.date : ''}`;
+                document.getElementById('statPledgeLabel').textContent = `${campaign.title || 'Pledge'} Participants`;
                 document.getElementById('pledgeStatusSummary').textContent = closed ? 'Archived' : `${(data.pledges || []).length} people`;
                 notice.textContent = closed
                     ? 'This pledge round is closed. Names remain listed; figures are available in the past-round record below.'
@@ -958,9 +959,9 @@
                 const res = await fetch('/api/youth/members-list', { cache: 'no-store' });
                 const data = await res.json();
                 if (!data.success) throw new Error();
-                const rows = (data.members || []).map(member => `<div class="member-roster-item"><span class="member-roster-number">${member.number}</span><span class="member-roster-name">${pledgeEsc(member.name)}</span></div>`).join('');
+                const rows = (data.members || []).map(member => `<tr><td>${member.number}</td><td>${pledgeEsc(member.name)}</td></tr>`).join('');
                 document.getElementById('youthMembersCount').textContent = `${(data.members || []).length} members`;
-                target.innerHTML = rows ? `<div class="member-roster">${rows}</div>` : '<div class="text-muted small">No names added yet.</div>';
+                target.innerHTML = rows ? `<table class="table financial-table table-hover align-middle"><thead><tr><th>#</th><th>Member name</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="text-muted small">No names added yet.</div>';
             } catch (e) { target.innerHTML = '<p class="text-danger small">Could not load the Youth Members List.</p>'; }
         }
 
