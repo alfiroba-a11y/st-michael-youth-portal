@@ -21,7 +21,9 @@ function requireAdmin(req, res, next) {
 app.use((req, res, next) => {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept');
+    // Keep the administrator token available when the portal is opened from
+    // another browser origin during testing or behind a proxy.
+    res.header('Access-Control-Allow-Headers', 'Origin, X-Requested-With, Content-Type, Accept, X-Admin-Token');
     if (req.method === 'OPTIONS') return res.sendStatus(200);
     next();
 });
@@ -125,6 +127,9 @@ const HARAMBEE_CAMPAIGN = { id: 'youth-projects-harambee-2026-11-15', title: 'YO
 // directory, without ever mixing it back into the 48-person Harambee round.
 const YOUTH_DIRECTORY_MIGRATION_VERSION = 'church-youth-directory-v2';
 const PLEDGE_CLOSE_MIGRATION_VERSION = 'pledge-close-archive-v2';
+// Earlier builds could reopen a round while retaining zero-value rows. Those
+// are neither a pledge nor a payment and must never block a newly pasted list.
+const PLEDGE_ZERO_ROW_CLEANUP_VERSION = 'pledge-zero-row-cleanup-v1';
 
 let fallbackData = {
     members: [],
@@ -139,6 +144,7 @@ let fallbackData = {
     pledgeStatus: 'open',
     pledgeHistory: [],
     pledgeCloseMigrationVersion: PLEDGE_CLOSE_MIGRATION_VERSION,
+    pledgeZeroRowCleanupVersion: PLEDGE_ZERO_ROW_CLEANUP_VERSION,
     youthMembers: YOUTH_MEMBER_NAMES.map((name, i) => ({ id: 'youth_member_' + (i + 1), name })),
     jumuiyaPledgeLinks: [],
     pledgeCampaign: HARAMBEE_CAMPAIGN,
@@ -287,6 +293,7 @@ async function readData() {
             pledgeStatus: doc.pledgeStatus || fallbackData.pledgeStatus,
             pledgeHistory: doc.pledgeHistory || fallbackData.pledgeHistory,
             pledgeCloseMigrationVersion: PLEDGE_CLOSE_MIGRATION_VERSION,
+            pledgeZeroRowCleanupVersion: PLEDGE_ZERO_ROW_CLEANUP_VERSION,
             youthMembers: migratedYouthMembers.length ? migratedYouthMembers : fallbackData.youthMembers,
             jumuiyaPledgeLinks: doc.jumuiyaPledgeLinks || fallbackData.jumuiyaPledgeLinks,
             pledgeCampaign: needsListSeparation ? HARAMBEE_CAMPAIGN : (doc.pledgeCampaign || HARAMBEE_CAMPAIGN),
@@ -326,10 +333,18 @@ async function readData() {
             }
             result.pledges = [];
         }
+        // A previous "start new round" action used to retain all names with
+        // zero amounts. Treat that stale shell as empty once, so a new pasted
+        // campaign is not incorrectly reported as a list of duplicates.
+        const retainedZeroValueRows = result.pledgeStatus === 'open'
+            && doc.pledgeZeroRowCleanupVersion !== PLEDGE_ZERO_ROW_CLEANUP_VERSION
+            && result.pledges.length > 0
+            && result.pledges.every(row => Number(row.pledgedAmount || 0) === 0 && Number(row.redeemedAmount || 0) === 0);
+        if (retainedZeroValueRows) result.pledges = [];
         // Persist the separation the first time the upgraded server reads the
         // old database. This prevents a later edit from reusing old pledge
         // rows as the active campaign.
-        if (needsListSeparation || !isNewHarambeeRegister || closedRoundStillActive || doc.pledgeCloseMigrationVersion !== PLEDGE_CLOSE_MIGRATION_VERSION) {
+        if (needsListSeparation || !isNewHarambeeRegister || closedRoundStillActive || retainedZeroValueRows || doc.pledgeCloseMigrationVersion !== PLEDGE_CLOSE_MIGRATION_VERSION || doc.pledgeZeroRowCleanupVersion !== PLEDGE_ZERO_ROW_CLEANUP_VERSION) {
             await db.collection('portal_data').updateOne(
                 { _id: 'main_store' },
                 { $set: {
@@ -339,7 +354,8 @@ async function readData() {
                     pledgeCampaign: result.pledgeCampaign,
                     pledges: result.pledges,
                     pledgeHistory: result.pledgeHistory,
-                    pledgeCloseMigrationVersion: PLEDGE_CLOSE_MIGRATION_VERSION
+                    pledgeCloseMigrationVersion: PLEDGE_CLOSE_MIGRATION_VERSION,
+                    pledgeZeroRowCleanupVersion: PLEDGE_ZERO_ROW_CLEANUP_VERSION
                 } }
             );
         }
@@ -2243,10 +2259,14 @@ app.post('/api/admin/preview-pasted-pledges', async (req, res) => {
 
 app.post('/api/admin/publish-pasted-pledges', async (req, res) => {
     const { title, list } = req.body;
-    const cleanTitle = String(title || '').trim().replace(/\s+/g, ' ').slice(0, 120);
-    if (!cleanTitle) return res.status(400).json({ success: false, message: 'Enter a title before publishing the list.' });
     if (String(list || '').length > 100000) return res.status(400).json({ success: false, message: 'The pasted list is too large.' });
     const data = await readData();
+    // On later pastes the title may already be saved on the active campaign.
+    // Keep it rather than rejecting a valid next batch because the input was
+    // temporarily blank after a refresh.
+    const cleanTitle = String(title || '').trim().replace(/\s+/g, ' ').slice(0, 120)
+        || String((data.pledgeCampaign || {}).title || '').trim();
+    if (!cleanTitle) return res.status(400).json({ success: false, message: 'Enter a title before publishing the first list.' });
     // Publishing a fresh pasted list after a close automatically opens the
     // next round. Closed names live only in history and are never compared.
     const parsed = parsePastedPledgeList(list);
