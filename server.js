@@ -205,6 +205,44 @@ function getPledgeSummary(pledges) {
     return { pledged, paid, balance: Math.max(0, pledged - paid) };
 }
 
+// Converts a pasted human-written pledge list into clean portal records.
+// A full normalized name is the unique key — first names are never used by
+// themselves, so "John Mutinda" and "John Wambua" are different people.
+function parsePastedPledgeList(rawText) {
+    const rows = [];
+    const ignoredLines = [];
+    const lines = String(rawText || '').replace(/\r/g, '').split('\n');
+    for (const originalLine of lines) {
+        let line = originalLine.trim();
+        if (!line) continue;
+        // Removes only an intentional list number (e.g. "12. Name"), never
+        // a number embedded in a person's name or amount.
+        line = line.replace(/^\s*\d+\s*[.)\-:]\s*/, '');
+        const marker = /(?:KES\s*)?(\d+(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k)?\s*(✅|✓|✔|☑|🅿️|🅿|[Pp](?=\s|$))/g;
+        const markers = [...line.matchAll(marker)];
+        // A plain amount without a marker is treated as a pledge, which
+        // supports simple lines such as "Mary Kavesu 200".
+        const plainAmount = /(?:KES\s*)?(\d+(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k)?/;
+        const first = markers[0] || line.match(plainAmount);
+        if (!first || first.index === undefined) { ignoredLines.push(originalLine); continue; }
+        const name = line.slice(0, first.index).trim().replace(/[\-–—,:;]+$/, '').replace(/\s+/g, ' ');
+        if (!name || !/[A-Za-zÀ-ÿ]/.test(name)) { ignoredLines.push(originalLine); continue; }
+        let pledgedAmount = 0;
+        let redeemedAmount = 0;
+        const amounts = markers.length ? markers : [first];
+        amounts.forEach(match => {
+            const numeric = Number(String(match[1] || '').replace(/,/g, '')) * (match[2] ? 1000 : 1);
+            if (!Number.isFinite(numeric) || numeric <= 0) return;
+            const paidMark = /✅|✓|✔|☑/.test(match[3] || '');
+            pledgedAmount += numeric;
+            if (paidMark) redeemedAmount += numeric;
+        });
+        if (!pledgedAmount) { ignoredLines.push(originalLine); continue; }
+        rows.push({ name, pledgedAmount, redeemedAmount, sourceLine: originalLine });
+    }
+    return { rows, ignoredLines };
+}
+
 async function readData() {
     if (!db) return fallbackData;
     try {
@@ -2114,6 +2152,52 @@ app.post('/api/admin/save-pledge', async (req, res) => {
     } catch (e) {
         res.status(500).json({ success: false, message: 'Could not save the pledge.' });
     }
+});
+
+app.post('/api/admin/preview-pasted-pledges', async (req, res) => {
+    const { list } = req.body;
+    if (String(list || '').length > 100000) return res.status(400).json({ success: false, message: 'The pasted list is too large.' });
+    const data = await readData();
+    const parsed = parsePastedPledgeList(list);
+    const existingNames = new Set((data.pledges || []).map(item => normalizedName(item.name)));
+    const seenInPaste = new Set();
+    const additions = [];
+    const skipped = [];
+    parsed.rows.forEach(row => {
+        const key = normalizedName(row.name);
+        if (existingNames.has(key)) { skipped.push({ name: row.name, reason: 'Already in the active pledge list' }); return; }
+        if (seenInPaste.has(key)) { skipped.push({ name: row.name, reason: 'Duplicate full name in the pasted list' }); return; }
+        seenInPaste.add(key);
+        additions.push(row);
+    });
+    res.json({ success: true, additions, skipped, ignoredLines: parsed.ignoredLines });
+});
+
+app.post('/api/admin/publish-pasted-pledges', async (req, res) => {
+    const { title, list } = req.body;
+    const cleanTitle = String(title || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+    if (!cleanTitle) return res.status(400).json({ success: false, message: 'Enter a title before publishing the list.' });
+    if (String(list || '').length > 100000) return res.status(400).json({ success: false, message: 'The pasted list is too large.' });
+    const data = await readData();
+    if (data.pledgeStatus === 'closed') return res.status(400).json({ success: false, message: 'Start a new pledge round before publishing more names.' });
+    const parsed = parsePastedPledgeList(list);
+    const existingNames = new Set((data.pledges || []).map(item => normalizedName(item.name)));
+    const seenInPaste = new Set();
+    const additions = [];
+    const skipped = [];
+    parsed.rows.forEach((row, index) => {
+        const key = normalizedName(row.name);
+        if (existingNames.has(key)) { skipped.push({ name: row.name, reason: 'Already in the active pledge list' }); return; }
+        if (seenInPaste.has(key)) { skipped.push({ name: row.name, reason: 'Duplicate full name in the pasted list' }); return; }
+        seenInPaste.add(key);
+        additions.push({ id: `pledge_${Date.now()}_${index}`, name: row.name, pledgedAmount: row.pledgedAmount, redeemedAmount: row.redeemedAmount });
+    });
+    if (!additions.length) return res.status(400).json({ success: false, message: 'No new full-name records were found to publish.', skipped, ignoredLines: parsed.ignoredLines });
+    const pledges = [...(data.pledges || []), ...additions];
+    const summary = getPledgeSummary(pledges);
+    const campaign = { ...(data.pledgeCampaign || HARAMBEE_CAMPAIGN), title: cleanTitle, paidTotal: summary.paid, outstandingPledges: summary.balance, projectTotal: summary.pledged };
+    await writeData({ pledges, pledgeCampaign: campaign });
+    res.json({ success: true, additions, skipped, ignoredLines: parsed.ignoredLines, campaign, message: `${additions.length} new name${additions.length === 1 ? '' : 's'} published.` });
 });
 
 app.post('/api/admin/save-youth-member', async (req, res) => {
