@@ -919,10 +919,17 @@
                 notice.textContent = closed
                     ? 'This pledge round is closed. Names remain listed; figures are available in the past-round record below.'
                     : `Project total: KES ${Number(campaign.projectTotal || 0).toLocaleString()} · Paid: KES ${Number(campaign.paidTotal || 0).toLocaleString()} · Outstanding pledges: KES ${Number(campaign.outstandingPledges || 0).toLocaleString()}.`;
-                const currentDownload = closed ? '' : '<button type="button" class="btn btn-sm btn-outline-primary mb-2" data-pledge-download="current">Download current pledges PDF</button>';
-                let html = `${currentDownload}<table class="table table-bordered table-striped"><thead><tr><th>#</th><th>Name</th><th>${closed ? 'Pledged' : 'Pledged (KES)'}</th><th>${closed ? 'Paid' : 'Paid (KES)'}</th><th>Balance (KES)</th></tr></thead><tbody>`;
-                (data.pledges || []).forEach((p, index) => { html += `<tr><td>${index + 1}</td><td>${pledgeEsc(p.name)}</td><td>${closed ? '—' : 'KES ' + Number(p.pledgedAmount || 0).toLocaleString()}</td><td>${closed ? '—' : 'KES ' + Number(p.redeemedAmount || 0).toLocaleString()}</td><td>${closed ? '—' : 'KES ' + Math.max(0, Number(p.pledgedAmount || 0) - Number(p.redeemedAmount || 0)).toLocaleString()}</td></tr>`; });
-                list.innerHTML = html + '</tbody></table>';
+                if (closed) {
+                    // A closed round has no live pledge rows. Its complete
+                    // list remains available only through the past-round
+                    // history controls below.
+                    list.innerHTML = '<div class="text-muted small py-2">There is no active pledge list. Choose a past pledge round below to view or download it.</div>';
+                } else {
+                    const currentDownload = '<button type="button" class="btn btn-sm btn-outline-primary mb-2" data-pledge-download="current">Download current pledges PDF</button>';
+                    let html = `${currentDownload}<table class="table table-bordered table-striped"><thead><tr><th>#</th><th>Name</th><th>Pledged (KES)</th><th>Paid (KES)</th><th>Balance (KES)</th></tr></thead><tbody>`;
+                    (data.pledges || []).forEach((p, index) => { html += `<tr><td>${index + 1}</td><td>${pledgeEsc(p.name)}</td><td>KES ${Number(p.pledgedAmount || 0).toLocaleString()}</td><td>KES ${Number(p.redeemedAmount || 0).toLocaleString()}</td><td>KES ${Math.max(0, Number(p.pledgedAmount || 0) - Number(p.redeemedAmount || 0)).toLocaleString()}</td></tr>`; });
+                    list.innerHTML = html + '</tbody></table>';
+                }
                 document.getElementById('pledgeMemberHistory').innerHTML = (data.history || []).length
                     ? '<h6>Past pledge rounds</h6>' + data.history.map(h => `<div class="mb-2"><span class="small me-2">${pledgeEsc(h.closedAtDisplay || 'Closed round')} (${h.count} names)</span><button class="btn btn-sm btn-outline-secondary me-1" data-pledge-history="${pledgeEsc(h.id)}">View</button><button class="btn btn-sm btn-outline-primary" data-pledge-download="${pledgeEsc(h.id)}">Download PDF</button></div>`).join('')
                     : '';
