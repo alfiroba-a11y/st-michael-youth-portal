@@ -589,6 +589,7 @@ function injectAppShell(html, filename) {
     <meta name="twitter:card" content="summary">
     <script type="application/ld+json">{"@context":"https://schema.org","@type":"CatholicChurch","name":"St. Michael Kasaini Catholic Church Youth Portal","alternateName":["St. Michael Kasaini Youth","Kasaini Catholic Youth","Kasaini Catholic Church Youth Portal"],"url":"${publicSiteUrl}","description":"${seoDescription}","areaServed":["Kasaini","Mutituni","Machakos, Kenya"],"keywords":"Kasaini Catholic, Kasaini Catholic Church, Mutituni Parish, St Michael Kasaini Youth"}</script>`;
     const linkTag = `<link rel="stylesheet" href="/app-shell.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     ${seoTag}
     <style>
         /* Applied to every HTML route, including index, login and all
@@ -623,6 +624,24 @@ function injectAppShell(html, filename) {
         };
       })();
     </script>`;
+    const emojiCleanupScript = `<script>
+      // The portal uses a consistent icon library rather than system emoji,
+      // whose appearance changes across Android, iPhone and desktop browsers.
+      (() => {
+        const emoji = /[\\u{1F000}-\\u{1FAFF}\\u{2600}-\\u{27BF}]/gu;
+        const clean = node => {
+          if (node.nodeType === Node.TEXT_NODE && node.parentElement && !node.parentElement.closest('script,style,textarea,input')) {
+            const next = node.nodeValue.replace(emoji, '').replace(/\\uFE0F/g, '');
+            if (next !== node.nodeValue) node.nodeValue = next.replace(/ {2,}/g, ' ');
+          }
+          if (node.nodeType === Node.ELEMENT_NODE) node.childNodes.forEach(clean);
+        };
+        document.addEventListener('DOMContentLoaded', () => {
+          clean(document.body);
+          new MutationObserver(records => records.forEach(record => record.addedNodes.forEach(clean))).observe(document.body, { childList:true, subtree:true });
+        });
+      })();
+    </script>`;
     let out = html;
     // The public home page carries the exact church name in its document
     // title, which is the title search engines commonly display.
@@ -632,8 +651,8 @@ function injectAppShell(html, filename) {
             : out;
     }
     out = /<\/head>/i.test(out)
-        ? out.replace(/<\/head>/i, `    ${linkTag}\n    ${instantApprovalScript}\n</head>`)
-        : linkTag + instantApprovalScript + out;
+        ? out.replace(/<\/head>/i, `    ${linkTag}\n    ${instantApprovalScript}\n    ${emojiCleanupScript}\n</head>`)
+        : linkTag + instantApprovalScript + emojiCleanupScript + out;
     // Do this before serving every page so homepage, login, dashboards and
     // any future HTML page all use the actual branded crucifix consistently.
     out = out.replace(/[✝✠☩](?:️)?/g, crucifixTag);
