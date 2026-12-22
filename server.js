@@ -124,6 +124,7 @@ const HARAMBEE_CAMPAIGN = { id: 'youth-projects-harambee-2026-11-15', title: 'YO
 // move of the previous (107-name) pledge register into the names-only church
 // directory, without ever mixing it back into the 48-person Harambee round.
 const YOUTH_DIRECTORY_MIGRATION_VERSION = 'church-youth-directory-v2';
+const PLEDGE_CLOSE_MIGRATION_VERSION = 'pledge-close-archive-v2';
 
 let fallbackData = {
     members: [],
@@ -137,6 +138,7 @@ let fallbackData = {
     contributionHistory: [],
     pledgeStatus: 'open',
     pledgeHistory: [],
+    pledgeCloseMigrationVersion: PLEDGE_CLOSE_MIGRATION_VERSION,
     youthMembers: YOUTH_MEMBER_NAMES.map((name, i) => ({ id: 'youth_member_' + (i + 1), name })),
     jumuiyaPledgeLinks: [],
     pledgeCampaign: HARAMBEE_CAMPAIGN,
@@ -203,6 +205,11 @@ function getPledgeSummary(pledges) {
     const pledged = (pledges || []).reduce((sum, p) => sum + Number(p.pledgedAmount || 0), 0);
     const paid = (pledges || []).reduce((sum, p) => sum + Number(p.redeemedAmount || 0), 0);
     return { pledged, paid, balance: Math.max(0, pledged - paid) };
+}
+
+function samePledgeSnapshot(first, second) {
+    const signature = rows => (rows || []).map(row => `${normalizedName(row.name)}|${Number(row.pledgedAmount || 0)}|${Number(row.redeemedAmount || 0)}`).sort().join('||');
+    return signature(first) === signature(second);
 }
 
 // Converts a pasted human-written pledge list into clean portal records.
@@ -275,6 +282,7 @@ async function readData() {
             contributionHistory: doc.contributionHistory || fallbackData.contributionHistory,
             pledgeStatus: doc.pledgeStatus || fallbackData.pledgeStatus,
             pledgeHistory: doc.pledgeHistory || fallbackData.pledgeHistory,
+            pledgeCloseMigrationVersion: PLEDGE_CLOSE_MIGRATION_VERSION,
             youthMembers: migratedYouthMembers.length ? migratedYouthMembers : fallbackData.youthMembers,
             jumuiyaPledgeLinks: doc.jumuiyaPledgeLinks || fallbackData.jumuiyaPledgeLinks,
             pledgeCampaign: needsListSeparation ? HARAMBEE_CAMPAIGN : (doc.pledgeCampaign || HARAMBEE_CAMPAIGN),
@@ -294,10 +302,29 @@ async function readData() {
             privateMessages: doc.privateMessages || fallbackData.privateMessages,
             loginLogs: doc.loginLogs || fallbackData.loginLogs
         };
+        // Older versions left a closed round inside `pledges`, which caused
+        // its names to remain visible and block a new pasted list. Archive it
+        // once, then leave the active register empty. If it was already
+        // archived by the old close action, do not create a duplicate record.
+        const closedRoundStillActive = result.pledgeStatus === 'closed' && result.pledges.length > 0;
+        if (closedRoundStillActive) {
+            const alreadyArchived = result.pledgeHistory.some(history => samePledgeSnapshot(history.pledges, result.pledges));
+            if (!alreadyArchived) {
+                const summary = getPledgeSummary(result.pledges);
+                result.pledgeHistory = [...result.pledgeHistory, {
+                    id: `pledge_migrated_${Date.now()}`,
+                    closedAt: new Date().toISOString(),
+                    closedAtDisplay: new Date().toLocaleString(),
+                    campaign: { ...(result.pledgeCampaign || HARAMBEE_CAMPAIGN), paidTotal: summary.paid, outstandingPledges: summary.balance, projectTotal: summary.pledged },
+                    pledges: result.pledges
+                }];
+            }
+            result.pledges = [];
+        }
         // Persist the separation the first time the upgraded server reads the
         // old database. This prevents a later edit from reusing old pledge
         // rows as the active campaign.
-        if (needsListSeparation || !isNewHarambeeRegister) {
+        if (needsListSeparation || !isNewHarambeeRegister || closedRoundStillActive || doc.pledgeCloseMigrationVersion !== PLEDGE_CLOSE_MIGRATION_VERSION) {
             await db.collection('portal_data').updateOne(
                 { _id: 'main_store' },
                 { $set: {
@@ -305,7 +332,9 @@ async function readData() {
                     youthDirectoryMigrationVersion: YOUTH_DIRECTORY_MIGRATION_VERSION,
                     pledgeMigrationVersion: HARAMBEE_CAMPAIGN.id,
                     pledgeCampaign: result.pledgeCampaign,
-                    pledges: result.pledges
+                    pledges: result.pledges,
+                    pledgeHistory: result.pledgeHistory,
+                    pledgeCloseMigrationVersion: PLEDGE_CLOSE_MIGRATION_VERSION
                 } }
             );
         }
@@ -2179,7 +2208,8 @@ app.post('/api/admin/publish-pasted-pledges', async (req, res) => {
     if (!cleanTitle) return res.status(400).json({ success: false, message: 'Enter a title before publishing the list.' });
     if (String(list || '').length > 100000) return res.status(400).json({ success: false, message: 'The pasted list is too large.' });
     const data = await readData();
-    if (data.pledgeStatus === 'closed') return res.status(400).json({ success: false, message: 'Start a new pledge round before publishing more names.' });
+    // Publishing a fresh pasted list after a close automatically opens the
+    // next round. Closed names live only in history and are never compared.
     const parsed = parsePastedPledgeList(list);
     const existingNames = new Set((data.pledges || []).map(item => normalizedName(item.name)));
     const seenInPaste = new Set();
@@ -2196,7 +2226,7 @@ app.post('/api/admin/publish-pasted-pledges', async (req, res) => {
     const pledges = [...(data.pledges || []), ...additions];
     const summary = getPledgeSummary(pledges);
     const campaign = { ...(data.pledgeCampaign || HARAMBEE_CAMPAIGN), title: cleanTitle, paidTotal: summary.paid, outstandingPledges: summary.balance, projectTotal: summary.pledged };
-    await writeData({ pledges, pledgeCampaign: campaign });
+    await writeData({ pledges, pledgeCampaign: campaign, pledgeStatus: 'open' });
     res.json({ success: true, additions, skipped, ignoredLines: parsed.ignoredLines, campaign, message: `${additions.length} new name${additions.length === 1 ? '' : 's'} published.` });
 });
 
@@ -2238,14 +2268,17 @@ app.post('/api/admin/close-pledges', async (req, res) => {
     if (data.pledgeStatus === 'closed') return res.status(400).json({ success: false, message: 'The pledge round is already closed.' });
     const summary = getPledgeSummary(data.pledges || []);
     const record = { id: `pledge_${Date.now()}`, closedAt: new Date().toISOString(), closedAtDisplay: new Date().toLocaleString(), campaign: { ...(data.pledgeCampaign || HARAMBEE_CAMPAIGN), paidTotal: summary.paid, outstandingPledges: summary.balance, projectTotal: summary.pledged }, pledges: data.pledges || [] };
-    await writeData({ pledgeStatus: 'closed', pledgeHistory: [...(data.pledgeHistory || []), record] });
+    // The live register must be empty after closing. The full record stays
+    // exclusively in pledgeHistory for viewing/downloading later.
+    await writeData({ pledgeStatus: 'closed', pledges: [], pledgeHistory: [...(data.pledgeHistory || []), record] });
     res.json({ success: true, record });
 });
 
 app.post('/api/admin/start-pledges', async (req, res) => {
     const data = await readData();
-    // Retain every name but deliberately begin a new round with blank amounts.
-    const pledges = (data.pledges || []).map(p => ({ id: p.id, name: p.name, pledgedAmount: 0, redeemedAmount: 0 }));
+    // A new round starts empty. Its names arrive through manual entry or the
+    // paste publisher; past-round names remain in history only.
+    const pledges = [];
     await writeData({ pledgeStatus: 'open', pledges });
     res.json({ success: true, pledges });
 });
