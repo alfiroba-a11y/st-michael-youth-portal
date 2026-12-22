@@ -229,7 +229,7 @@ function parsePastedPledgeList(rawText) {
         // Removes only an intentional list number (e.g. "12. Name"), never
         // a number embedded in a person's name or amount.
         line = line.replace(/^\s*\d+\s*[.)\-:]\s*/, '');
-        const marker = /(?:KES\s*)?(\d+(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k)?\s*(✅|✓|✔|☑|🅿️|🅿|[Pp](?=\s|$))/g;
+        const marker = /(?:KES\s*)?(\d+(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)\s*(k)?\s*(PAID|PLEDGED|✅|✓|✔|☑|🅿️|🅿|[Pp](?=\s|$))/gi;
         const markers = [...line.matchAll(marker)];
         // A plain amount without a marker is treated as a pledge, which
         // supports simple lines such as "Mary Kavesu 200".
@@ -244,7 +244,7 @@ function parsePastedPledgeList(rawText) {
         amounts.forEach(match => {
             const numeric = Number(String(match[1] || '').replace(/,/g, '')) * (match[2] ? 1000 : 1);
             if (!Number.isFinite(numeric) || numeric <= 0) return;
-            const paidMark = /✅|✓|✔|☑/.test(match[3] || '');
+            const paidMark = /PAID|✅|✓|✔|☑/i.test(match[3] || '');
             pledgedAmount += numeric;
             if (paidMark) redeemedAmount += numeric;
         });
