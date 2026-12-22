@@ -427,6 +427,16 @@
             </div>
 
             <!-- Church-wide Youth Members List: names only, separate from login accounts. -->
+            <div class="card p-4 mb-4 border-primary-subtle" id="public-page-titles">
+                <div class="d-flex align-items-center gap-2 mb-2"><span class="fs-5">✦</span><h4 class="mb-0">Public Page Titles</h4></div>
+                <p class="text-muted small">Control the headings members see. The pledge title is also printed on pledge PDF downloads.</p>
+                <form id="publicTitlesForm" class="row g-2 align-items-end">
+                    <div class="col-md-4"><label class="form-label small">Contributions page title</label><input id="publicTitleContributions" class="form-control form-control-sm" required></div>
+                    <div class="col-md-4"><label class="form-label small">Youth members page title</label><input id="publicTitleMembers" class="form-control form-control-sm" required></div>
+                    <div class="col-md-4"><label class="form-label small">Pledges page / PDF title</label><input id="publicTitlePledges" class="form-control form-control-sm" required></div>
+                    <div class="col-12"><button type="submit" class="btn btn-primary btn-sm">Save public titles</button></div>
+                </form>
+            </div>
             <div class="card p-4 mb-4" id="youth-members-list">
                 <h4 class="mb-1"><i class="fas fa-users me-2"></i>Youth Members List</h4>
                 <p class="text-muted small mb-3">Names only. Adding, editing, or deleting these names never creates or removes a portal account.</p>
@@ -748,6 +758,7 @@
                 pledges: [],
                 youthMembers: [],
                 pledgeCampaign: {},
+                portalTitles: { contributions: 'Approved Contributions', members: 'Youth Members Directory' },
                 jumuiyaSubmissions: [],
                 pending: [],
                 members: [],
@@ -1337,6 +1348,10 @@
             // Harambee pledge register: separate from accounts, but a matching
             // registered name can be linked to their selected Jumuiya.
             const campaign = data.pledgeCampaign || {};
+            const publicTitles = data.portalTitles || {};
+            document.getElementById('publicTitleContributions').value = publicTitles.contributions || 'Approved Contributions';
+            document.getElementById('publicTitleMembers').value = publicTitles.members || 'Youth Members Directory';
+            document.getElementById('publicTitlePledges').value = campaign.title || 'Youth Projects Harambee';
             document.getElementById('pledgeCampaignHeading').textContent = `${campaign.title || 'Youth Projects Harambee'}${campaign.date ? ' — ' + campaign.date : ''}`;
             document.getElementById('pledgeCampaignSummary').textContent = `Project total: KES ${Number(campaign.projectTotal || 0).toLocaleString()} · Paid: KES ${Number(campaign.paidTotal || 0).toLocaleString()} · Outstanding pledges: KES ${Number(campaign.outstandingPledges || 0).toLocaleString()}.`;
             const pledgeClosed = data.pledgeStatus === 'closed';
@@ -1356,6 +1371,18 @@
         /* =========================================================
            TARGET MODAL
         ========================================================= */
+        document.getElementById('publicTitlesForm').addEventListener('submit', async (event) => {
+            event.preventDefault();
+            try {
+                await apiCall('/api/admin/save-public-titles', { method: 'POST', body: JSON.stringify({
+                    contributions: document.getElementById('publicTitleContributions').value,
+                    members: document.getElementById('publicTitleMembers').value,
+                    pledges: document.getElementById('publicTitlePledges').value
+                }) });
+                await loadMasterData();
+                showGlobalStatus('Public page titles updated.', 'success');
+            } catch (error) { showGlobalStatus(error.message, 'danger'); }
+        });
         function clearYouthMemberForm() {
             document.getElementById('youthMemberId').value = '';
             document.getElementById('youthMemberName').value = '';
