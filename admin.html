@@ -1448,9 +1448,7 @@
         }
         async function previewBulkPledges() {
             const list = document.getElementById('bulkPledgeList').value;
-            const title = document.getElementById('bulkPledgeTitle').value.trim();
             if (!list.trim()) { showGlobalStatus('Paste a pledge list first.', 'warning'); return; }
-            if (!title) { showGlobalStatus('Enter the title that members should see.', 'warning'); return; }
             const data = await apiCall('/api/admin/preview-pasted-pledges', { method: 'POST', body: JSON.stringify({ list }) });
             renderBulkPledgePreview(data);
             bulkPledgePreviewReady = (data.additions || []).length > 0;
@@ -1477,7 +1475,11 @@
                 document.getElementById('bulkPledgeResult').textContent = `${addedCount} name(s) added. ${skippedCount} existing exact full-name match(es) skipped. Paste the next batch below.`;
                 bulkPledgePreviewReady = false;
                 document.getElementById('publishBulkPledgesBtn').disabled = true;
+                // Refresh totals and tables without navigating away from this
+                // publisher; it must remain ready for the next pasted batch.
                 await loadMasterData();
+                const titleInput = document.getElementById('bulkPledgeTitle');
+                if (!titleInput.value.trim() && data.campaign && data.campaign.title) titleInput.value = data.campaign.title;
                 document.getElementById('bulkPledgeList').focus();
             } catch (error) { showGlobalStatus(error.message, 'danger'); }
         });
@@ -1495,11 +1497,11 @@
             }
         });
         document.getElementById('closePledgesBtn').addEventListener('click', async () => {
-            if (!confirm('Close this pledge round? Names stay visible and the figures will be saved in history.')) return;
+            if (!confirm('Close this pledge round? Its names and amounts will move to pledge history and the active list will be cleared.')) return;
             await apiCall('/api/admin/close-pledges', { method: 'POST' }); await loadMasterData();
         });
         document.getElementById('reopenPledgesBtn').addEventListener('click', async () => {
-            if (!confirm('Start a new pledge round? This keeps names but clears the new round amounts.')) return;
+            if (!confirm('Start a new pledge round? It starts with an empty active list; past rounds stay in history.')) return;
             await apiCall('/api/admin/start-pledges', { method: 'POST' }); await loadMasterData();
         });
 
